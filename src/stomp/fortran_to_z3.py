@@ -80,10 +80,12 @@ class FortranToZ3:
             # Literal
             if isinstance(e, Literal):
                 try:
+                    # Ignore text after an '_' in a literal string
+                    num = e.value.partition('_')[0]
                     if self.use_bv:
-                        return z3.BitVecVal(int(e.value), self.int_width)
+                        return z3.BitVecVal(int(num), self.int_width)
                     else:
-                        return z3.IntVal(int(e.value))
+                        return z3.IntVal(int(num))
                 except ValueError:
                     pass
 
