@@ -8,7 +8,7 @@ from psyclone.psyir.nodes import Node
 from stomp.openmp_directives import OpenMPDirective
 from stomp.message import StompMessageCode, StompLogger
 from stomp.fortran_to_cxx import \
-    FortranToCxx, FortranToCxxOptions, TargetLang
+    FortranToCxx, FortranToCxxOptions, FortranToCxxError, TargetLang
 
 
 def handle_cxx_directives(psyir: Node, output_file_name: str):
@@ -30,7 +30,11 @@ def handle_cxx_directives(psyir: Node, output_file_name: str):
                bytes_in_integer = 4,
                bytes_in_real    = 4,
                target_lang      = TargetLang.CXX)
-      FortranToCxx(opts).translate(d.get_body())
+      try:
+          FortranToCxx(opts).translate(d.get_body())
+      except FortranToCxxError as err:
+          StompLogger.add_msg(err.msg)
+          return
       cxx_counter = cxx_counter + 1
       # Remove directive
       d.detach()

@@ -555,7 +555,8 @@ class FortranToCxx:
       else:        cxx_type = "int64_t"
       lbound = self.get_lbound(ref, dim)
       ubound = self.get_ubound(ref, dim)
-      self.env[cxx_name] = f"{cxx_type} {cxx_name} = 1+{ubound}-{lbound};"
+      self.cxx_locals[cxx_name] = (
+          f"{cxx_type} {cxx_name} = 1+{ubound}-{lbound};")
 
     return cxx_name
 
@@ -576,7 +577,7 @@ class FortranToCxx:
           code = StompMessageCode.CxxTranslationError,
           node = lit,
           routine_name = self.routine.name,
-          description = "Unhandled logical literal kind '{kind}'."))
+          description = f"Unhandled logical literal kind '{kind}'."))
       # Continue through integer path
 
     # Extract the sign if there is one
@@ -600,7 +601,7 @@ class FortranToCxx:
           code = StompMessageCode.CxxTranslationError,
           node = lit,
           routine_name = self.routine.name,
-          description = "Unhandled integer literal kind '{kind}'."))
+          description = f"Unhandled integer literal kind '{kind}'."))
       # Return explicitly sized C++ integer literal
       return f"{t}{{{s}{num}}}"
 
@@ -617,7 +618,7 @@ class FortranToCxx:
           code = StompMessageCode.CxxTranslationError,
           node = lit,
           routine_name = self.routine.name,
-          description = "Unhandled real literal kind '{kind}'."))
+          description = f"Unhandled real literal kind '{kind}'."))
       # Handle Fortran's double precision exponent syntax
       num = num.replace("d", "e")
       # Return C++ floating-point literal with appropriate suffix
@@ -627,7 +628,7 @@ class FortranToCxx:
       code = StompMessageCode.CxxTranslationError,
       node = lit,
       routine_name = self.routine.name,
-      description = "Unhandled literal in C++ backend '{lit}'."))
+      description = f"Unhandled literal in C++ backend '{lit}'."))
 
   def tr_paren_expr(self, expr: DataNode) -> str:
     '''Translate a Fortran expression to a parenthesised C++ expression.'''
@@ -656,7 +657,7 @@ class FortranToCxx:
             code = StompMessageCode.CxxTranslationError,
             node = e,
             routine_name = self.routine.name,
-            description = "Unhandled unary operator '{e.operator}'."))
+            description = f"Unhandled unary operator '{e.operator}'."))
 
     # BinaryOperation
     if isinstance(e, BinaryOperation):
@@ -682,19 +683,23 @@ class FortranToCxx:
             code = StompMessageCode.CxxTranslationError,
             node = e,
             routine_name = self.routine.name,
-            description = "Unhandled binary operator '{e.operator}'."))
+            description = f"Unhandled binary operator '{e.operator}'."))
         return f"{cxx_left} {op} {cxx_right}"
 
     # IntrinsicCall
     if isinstance(e, IntrinsicCall):
-      # Unary intrinsics
-      if len(e.arguments) == 1:
+      # Unary ABS
+      if e.intrinsic == IntrinsicCall.Intrinsic.ABS:
         cxx_arg = self.tr_paren_expr(e.arguments[0])
-        if e.intrinsic == IntrinsicCall.Intrinsic.ABS:
-          return f"abs({cxx_arg})"
+        return f"abs({cxx_arg})"
 
       # Binary intrinsics
-      if len(e.arguments) == 2:
+      if (e.intrinsic in [IntrinsicCall.Intrinsic.SHIFTL,
+                          IntrinsicCall.Intrinsic.SHIFTA,
+                          IntrinsicCall.Intrinsic.IAND,
+                          IntrinsicCall.Intrinsic.IOR,
+                          IntrinsicCall.Intrinsic.IEOR,
+                          IntrinsicCall.Intrinsic.MOD]):
         cxx_left = self.tr_paren_expr(e.children[1])
         cxx_right = self.tr_paren_expr(e.children[2])
         if   e.intrinsic == IntrinsicCall.Intrinsic.SHIFTL:
@@ -789,14 +794,14 @@ class FortranToCxx:
         code = StompMessageCode.CxxTranslationError,
         node = e,
         routine_name = self.routine.name,
-        description = "Unhandled intrinsic call '{e}'."))
+        description = f"Unhandled intrinsic call '{e}'."))
 
     # Fall-through: raise an exception
     raise FortranToCxxError(StompMessage(
       code = StompMessageCode.CxxTranslationError,
       node = e,
       routine_name = self.routine.name,
-      description = "Unhandled expression '{e}'."))
+      description = f"Unhandled expression '{e}'."))
 
   def tr_stmt(self, s: Statement) -> str:
     '''Translate a Fortran statement to C++.'''
@@ -832,6 +837,7 @@ class FortranToCxx:
         self.cxx_indent_level -= 2
         output.append(cxx_body)
         output.append(self.indent("}"))
+        first = False
       return "\n".join(output)
 
     # Loop
@@ -883,7 +889,7 @@ class FortranToCxx:
       code = StompMessageCode.CxxTranslationError,
       node = s,
       routine_name = self.routine.name,
-      description = "Unhandled statement '{s}'."))
+      description = f"Unhandled statement '{s}'."))
 
 
 # Translation helper functions
