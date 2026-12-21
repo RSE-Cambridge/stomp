@@ -18,6 +18,7 @@ class StompMessageCode(Enum):
     BadNowait                     = auto()
     BadReductionClause            = auto()
     BadStompDirective             = auto()
+    CxxTranslationError           = auto()
     DataSharingConflict           = auto()
     EndStandaloneDir              = auto()
     FileLoadFailure               = auto()

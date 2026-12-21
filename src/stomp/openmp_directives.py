@@ -125,6 +125,7 @@ recognised_directives_set = set([
 stomp_recognised_directives_list = [
     ["abstract"],
     ["assume"],
+    ["cxx"],
     ["exclusive"],
     ["pure"],
     ["unique"],
@@ -631,7 +632,8 @@ def stomp_clause(symbol_table: Optional[SymbolTable] = None):
         lambda keyword: (keyword, None),
         choice(keyword("end"),
                keyword("exclusive"),
-               keyword("abstract")))
+               keyword("abstract"),
+               keyword("cxx")))
 
     return choice(expr_clause,
                   lvalue_list_clause,

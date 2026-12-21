@@ -10,6 +10,7 @@ from stomp.message import StompLogger, StompMessageCode
 import stomp.static_checks as checks
 import stomp.inference as inference
 from stomp.solver_options import SMTSolverOptions
+from stomp.cxx_directives import handle_cxx_directives
 
 
 class MainResult:
@@ -28,7 +29,8 @@ def main(psyir,
          infer: bool = False,
          assume_pure: List[str] = [],
          solver_options: Optional[SMTSolverOptions] = None,
-         check_bounds: bool = False) -> MainResult:
+         check_bounds: bool = False,
+         gen_cxx: Optional[str] = None) -> MainResult:
     # Create initial return value
     result = MainResult()
 
@@ -108,4 +110,8 @@ def main(psyir,
         inference.infer_parallel_loops(psyir, solver_options)
 
     result.ran_all_checks = True
+
+    # C++ code generation
+    if gen_cxx: handle_cxx_directives(psyir, gen_cxx)
+
     return result

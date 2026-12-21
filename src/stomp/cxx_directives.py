@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: BSD-3-Clause
+
+'''This module handles stomp "cxx" directives.'''
+
+from pathlib import Path
+from psyclone.psyir.backend.fortran import FortranWriter
+from psyclone.psyir.nodes import Node
+from stomp.openmp_directives import OpenMPDirective
+from stomp.message import StompMessageCode, StompLogger
+from stomp.fortran_to_cxx import \
+    FortranToCxx, FortranToCxxOptions, TargetLang
+
+
+def handle_cxx_directives(psyir: Node, output_file_name: str):
+  cxx_counter = 0
+  output_prefix = Path(output_file_name).with_suffix("")
+
+  # Generate C++ code for each "cxx" directive
+  for d in psyir.walk(OpenMPDirective):
+    if d.is_stomp_directive and "cxx" in d.clauses:
+      if "end" in d.clauses:
+        # Remove directive
+        d.detach()
+        continue
+      # Translate directive body to C++
+      version = f"_{cxx_counter}" if cxx_counter else ""
+      opts = FortranToCxxOptions(
+               cxx_file_name    = str(output_prefix) + version + ".cxx",
+               cxx_func_name    = str(output_prefix.name) + version,
+               bytes_in_integer = 4,
+               bytes_in_real    = 4,
+               target_lang      = TargetLang.CXX)
+      FortranToCxx(opts).translate(d.get_body())
+      cxx_counter = cxx_counter + 1
+      # Remove directive
+      d.detach()
+
+  # Generate modified Fortran code
+  if cxx_counter:
+    
+    writer = FortranWriter()
+    fortran_code = writer(psyir)
+    Path(output_file_name).write_text(fortran_code, encoding="utf-8")

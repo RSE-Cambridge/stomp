@@ -89,6 +89,11 @@ def entry():
         action="append",
         default=[])
     arg_parser.add_argument(
+        "--gen-cxx",
+        help="enable C++ code generation",
+        metavar="FILE",
+        action="store")
+    arg_parser.add_argument(
         "--threadsafe",
         help="assume that the given function/subroutine is safe to call "
              "in parallel",
@@ -280,7 +285,8 @@ def entry():
                   infer=args.infer,
                   assume_pure=args.threadsafe,
                   solver_options=solver_opts,
-                  check_bounds=args.check_bounds)
+                  check_bounds=args.check_bounds,
+                  gen_cxx=args.gen_cxx)
 
     # Generate output
     note = ""
