@@ -37,7 +37,6 @@ def handle_cxx_directives(psyir: Node, output_file_name: str):
 
   # Generate modified Fortran code
   if cxx_counter:
-    
     writer = FortranWriter()
     fortran_code = writer(psyir)
     Path(output_file_name).write_text(fortran_code, encoding="utf-8")
