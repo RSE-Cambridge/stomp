@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
-'''This module handles stomp "cxx" directives.'''
+'''This module handles "!$stomp cxx" directives.'''
 
 from pathlib import Path
+from psyclone.line_length import FortLineLength
 from psyclone.psyir.backend.fortran import FortranWriter
 from psyclone.psyir.nodes import Node
 from stomp.openmp_directives import OpenMPDirective
-from stomp.message import StompMessageCode, StompLogger
+from stomp.message import StompLogger
 from stomp.fortran_to_cxx import \
     FortranToCxx, FortranToCxxOptions, FortranToCxxError, TargetLang
 
@@ -43,4 +44,5 @@ def handle_cxx_directives(psyir: Node, output_file_name: str):
   if cxx_counter:
     writer = FortranWriter()
     fortran_code = writer(psyir)
+    fortran_code = FortLineLength().process(fortran_code)
     Path(output_file_name).write_text(fortran_code, encoding="utf-8")

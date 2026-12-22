@@ -93,7 +93,8 @@ class EnvEntry:
                intrinsic_type: ScalarType.Intrinsic,
                precision: ScalarType.Precision | DataNode | int,
                value: DataNode,
-               pass_by_value: bool = False):
+               pass_by_value: bool = False,
+               read_only: bool = False):
     '''Construct options for the FortranToCxx translation class.
 
     :param rank: Rank of the variable. A rank of 0 denotes a scalar.
@@ -102,12 +103,15 @@ class EnvEntry:
     :param value: The Fortran value to be passed the C++ function.
     :param pass_by_value: Where to pass the Fortran argument by value or
       by reference (default).
+    :param read_only: Whether or not the value is read-only in the
+      C++ function.
     '''
     self.rank = rank
     self.intrinsic_type = intrinsic_type
     self.precision = precision
     self.value = value
     self.pass_by_value = pass_by_value
+    self.read_only = read_only
 
   def get_cxx_type(self,
                    bytes_in_integer: int,
@@ -124,7 +128,7 @@ class EnvEntry:
         prec = bytes_in_integer
       return tr_int_kind(prec)
     # Second, try to handle reals
-    elif self.intrinsic_type == ScalarType.Precision.REAL:
+    elif self.intrinsic_type == ScalarType.Intrinsic.REAL:
       prec = self.precision
       if isinstance(prec, ScalarType.Precision):
         if (
@@ -156,8 +160,8 @@ class EnvEntry:
       elif cxx_type == "int16_t": return "integer(c_int16_t)"
       elif cxx_type == "int32_t": return "integer(c_int32_t)"
       elif cxx_type == "int64_t": return "integer(c_int64_t)"
-      elif cxx_type == "float":   return "integer(c_float)"
-      elif cxx_type == "double":  return "integer(c_double)"
+      elif cxx_type == "float":   return "real(c_float)"
+      elif cxx_type == "double":  return "real(c_double)"
     return None
 
 
@@ -188,9 +192,6 @@ class FortranToCxx:
   # The routine holding the statements being translated
   routine: Routine
 
-  # A symbol for the intrinsic c_loc() routine
-  c_loc_sym: RoutineSymbol
-
   # Local variable declarations for the generated C++ function
   cxx_locals: dict[str, str]
 
@@ -216,11 +217,6 @@ class FortranToCxx:
                                           wildcard_import=True,
                                           is_intrinsic=True)
     routine.symbol_table.add(c_binding_container)
-
-    # Consruct a symbol for the c_loc() routine
-    self.c_loc_sym = RoutineSymbol(
-      "c_loc", interface=ImportInterface(c_binding_container))
-    routine.symbol_table.add(self.c_loc_sym)
 
     # Helper function to create kind symbols from iso_c_binding
     def c_kind(kind_name: str):
@@ -323,16 +319,18 @@ class FortranToCxx:
     f_dummy_decl_list = []
     for (cxx_name, entry) in self.env.items():
       f_dummy_name_list.append(cxx_name)
+      dummy_decl = entry.get_fortran_type(self.opts.bytes_in_integer,
+                                          self.opts.bytes_in_real)
       if entry.rank == 0:
-        dummy_decl = entry.get_fortran_type(self.opts.bytes_in_integer,
-                                            self.opts.bytes_in_real)
         if entry.pass_by_value:
           dummy_decl += ", value :: "
+        elif entry.read_only:
+          dummy_decl += ", intent(in) :: "
         else:
           dummy_decl += ", intent(inout) :: "
         dummy_decl += cxx_name
       else:
-        dummy_decl = "type(c_ptr) :: " + cxx_name
+        dummy_decl += f", dimension(*), intent(inout) :: {cxx_name}"
       f_dummy_decl_list.append(dummy_decl)
     f_dummy_names = ", &\n      ".join(f_dummy_name_list)
     f_dummy_decls = "\n    ".join(f_dummy_decl_list)
@@ -344,7 +342,7 @@ class FortranToCxx:
       f"      {f_dummy_names}) bind(C)\n"
       f"    import :: c_int8_t, c_int16_t, &\n"
       f"              c_int32_t, c_int64_t, &\n"
-      f"              c_float, c_double, c_ptr\n"
+      f"              c_float, c_double\n"
       f"    {f_dummy_decls}\n"
       f"  end subroutine\n"
       f"end interface\n"
@@ -383,6 +381,10 @@ class FortranToCxx:
 
     This method will extend the environment with knowledge of this reference,
     ensuring that it gets passed to the C++ function upon invocation.'''
+
+    # TODO: As an optimisation, it may be worthwhile checking if
+    # the reference is a compile time constant and, if so, returning
+    # its value, eliminating the indirection.
 
     # Determine C++ names for this reference
     (sig, indices) = ref.get_signature_and_indices()
@@ -443,18 +445,15 @@ class FortranToCxx:
       if len(sig) == 1:
         arg = Reference(ref.symbol)
       else:
-        arg = StructureReference.create(ref.symbol, sig[1:])
-
-      # Wrap arrays in a call to c_loc()
-      if rank > 0:
-        arg = Call.create(self.c_loc_sym, [arg])
+        arg = StructureReference.create(ref.symbol, list(sig)[1:])
 
       # Extend environment
       self.env[cxx_name] = EnvEntry(
                              rank=rank,
                              intrinsic_type=dt.intrinsic,
                              precision=dt.precision,
-                             value=arg)
+                             value=arg,
+                             read_only=ref.symbol.is_constant)
 
     # There is definitely an environment entry for this reference now
     entry = self.env[cxx_name]
@@ -471,7 +470,7 @@ class FortranToCxx:
       sizes = [self.get_size(ref, i) for i in range(1, entry.rank)]
 
       # Get the lower bounds of each dimension
-      lbounds = [self.get_size(ref, i) for i in range(1, entry.rank+1)]
+      lbounds = [self.get_lbound(ref, i) for i in range(1, entry.rank+1)]
 
       # Translate each index
       cxx_indices = [self.tr_expr(ind) for ind in indices[-1]]
@@ -480,7 +479,7 @@ class FortranToCxx:
       cxx_offsets = []
       for i in range(entry.rank):
         offset = f"(({cxx_indices[i]})-{lbounds[i]})"
-        for outer_size in sizes[0:i-1]:
+        for outer_size in sizes[0:i]:
           offset = f"{offset}*{outer_size}"
         cxx_offsets.append(offset)
       cxx_index = " + ".join(cxx_offsets)
@@ -499,7 +498,7 @@ class FortranToCxx:
     prefix = "LBOUND" if lower else "UBOUND"
     cxx_name = prefix + str(dim) + "_" + f_name.replace("%", "_DOT_")
 
-    # At the moment, we always use the envrionment to obtain
+    # TODO: At the moment, we always use the envrionment to obtain
     # the lower/upper bound. However, in some cases, we might know
     # the bound as a compile-time constant and it would be more
     # efficient to return that constant directly (assuming that the
@@ -512,7 +511,7 @@ class FortranToCxx:
       if len(sig) == 1:
         arg = Reference(ref.symbol)
       else:
-        arg = StructureReference.create(ref.symbol, sig[1:])
+        arg = StructureReference.create(ref.symbol, list(sig)[1:])
       arg = IntrinsicCall.create(
               IntrinsicCall.Intrinsic.LBOUND if lower
               else IntrinsicCall.Intrinsic.UBOUND,
@@ -741,9 +740,9 @@ class FortranToCxx:
       ):
         arr = e.argument_by_name("array")
         dim = e.argument_by_name("dim")
-        is_lower = e.intrinsic == IntrinsicCall.Intrinsic.LBOUND,
+        is_lower = e.intrinsic == IntrinsicCall.Intrinsic.LBOUND
         if dim.value.isdigit():
-          return self.get_bound(is_lower, arr, int(dim))
+          return self.get_bound(is_lower, arr, int(dim.value))
 
       # Array size intrinsic. This is only supported when the array
       # argument is a Reference. The dim argument is optional but, if
@@ -778,7 +777,7 @@ class FortranToCxx:
         cxx_type = tr_int_kind(kind)
         if cxx_type:
           cxx_val = self.tr_expr(val)
-          return f"static_cast<cxx_type>({cxx_val})"
+          return f"static_cast<{cxx_type}>({cxx_val})"
 
       # REAL conversion intrinsic
       if e.intrinsic == IntrinsicCall.Intrinsic.REAL:
@@ -788,7 +787,7 @@ class FortranToCxx:
         cxx_type = tr_real_kind(kind)
         if cxx_type:
           cxx_val = self.tr_expr(val)
-          return f"static_cast<cxx_type>({cxx_val})"
+          return f"static_cast<{cxx_type}>({cxx_val})"
 
       raise FortranToCxxError(StompMessage(
         code = StompMessageCode.CxxTranslationError,

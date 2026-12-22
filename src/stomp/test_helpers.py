@@ -78,23 +78,23 @@ def cxx_test(code: str):
 
     # Invoke the tool with a temporary output file name
     with tempfile.NamedTemporaryFile(suffix=".f90",
-                                     delete=False) as cxx_file:
-        main(psyir, gen_cxx=cxx_file.name)
+                                     delete=False) as new_file:
+        main(psyir, gen_cxx=new_file.name)
 
-        # Compile baseline Fortran code
-        baseline_exe = Path(baseline_file.name).with_suffix(".exe")
-        baseline_compile = subprocess.run(
-            ["gfortran", baseline_file.name, "-o", baseline_exe],
-            capture_output=True,
-            text=True
-        )
-        assert baseline_compile.returncode == 0
+    # Compile baseline Fortran code
+    baseline_exe = Path(baseline_file.name).with_suffix(".exe")
+    baseline_compile = subprocess.run(
+        ["gfortran", baseline_file.name, "-o", baseline_exe],
+        capture_output=True,
+        text=True
+    )
+    assert baseline_compile.returncode == 0
 
     # Compile generated C++ code
-    cxx_src = Path(cxx_file.name).with_suffix(".cxx")
-    cxx_exe = Path(cxx_file.name).with_suffix(".exe")
+    cxx_src = Path(new_file.name).with_suffix(".cxx")
+    cxx_exe = Path(new_file.name).with_suffix(".exe")
     cxx_compile = subprocess.run(
-        ["gfortran", baseline_file.name, cxx_src, "-o", cxx_exe],
+        ["gfortran", new_file.name, cxx_src, "-o", cxx_exe],
         capture_output=True,
         text=True
     )
