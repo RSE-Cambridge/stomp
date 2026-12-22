@@ -12,9 +12,15 @@ from stomp.fortran_to_cxx import \
     FortranToCxx, FortranToCxxOptions, FortranToCxxError, TargetLang
 
 
-def handle_cxx_directives(psyir: Node, output_file_name: str):
+def handle_cxx_directives(psyir: Node, output_file_name: str) -> list[str]:
+  '''Translate the bodies of `!$stomp cxx` directives to C++ and
+  generate C++ sources files holding them. Replace the directives
+  with Fortran calls to the C++ code in a new Fortran file.
+  Returns a list of files generated.'''
+
   cxx_counter = 0
   output_prefix = Path(output_file_name).with_suffix("")
+  generated_files = []
 
   # Generate C++ code for each "cxx" directive
   for d in psyir.walk(OpenMPDirective):
@@ -35,8 +41,9 @@ def handle_cxx_directives(psyir: Node, output_file_name: str):
           FortranToCxx(opts).translate(d.get_body())
       except FortranToCxxError as err:
           StompLogger.add_msg(err.msg)
-          return
+          return []
       cxx_counter = cxx_counter + 1
+      generated_files.append(opts.cxx_file_name)
       # Remove directive
       d.detach()
 
@@ -46,3 +53,7 @@ def handle_cxx_directives(psyir: Node, output_file_name: str):
     fortran_code = writer(psyir)
     fortran_code = FortLineLength().process(fortran_code)
     Path(output_file_name).write_text(fortran_code, encoding="utf-8")
+    generated_files.append(output_file_name)
+    return generated_files
+
+  return []

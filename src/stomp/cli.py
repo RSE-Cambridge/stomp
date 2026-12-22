@@ -320,6 +320,8 @@ def entry():
             print("All checks completed: yes")
     else:
         print("All checks completed: no")
+    if result.generated_files:
+      print("Generated files: " + ", ".join(result.generated_files))
 
 
 if __name__ == "__main__":

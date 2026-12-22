@@ -19,10 +19,12 @@ class MainResult:
                  failed_mandatory: bool = False,
                  num_directives: int = 0,
                  ran_all_checks: bool = False,
+                 generated_files: list[str] = None,
                  ):
         self.failed_mandatory = failed_mandatory
         self.num_directives = num_directives
         self.ran_all_checks = ran_all_checks
+        self.generated_files = generated_files
 
 
 def main(psyir,
@@ -112,6 +114,7 @@ def main(psyir,
     result.ran_all_checks = True
 
     # C++ code generation
-    if gen_cxx: handle_cxx_directives(psyir, gen_cxx)
-
+    if gen_cxx:
+        result.generated_files = handle_cxx_directives(psyir, gen_cxx)
+        
     return result
